@@ -581,6 +581,15 @@ body{margin:0;font-family:'Nunito',system-ui,sans-serif;background:var(--noche);
     } catch (e) { return null; } finally { clearTimeout(t); }
   };
   window.__koriEnviar = enviarASheets;
+  // Cantidad escrita en el mensaje del formulario: "5 bolsas", "cinco bolsas", "una docena" (ignora "30 g")
+  function cantidadDe(t){
+    const w=' '+String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')+' ';
+    const d=w.match(/\b(\d{1,5})\b(?!\s*(g|gr|grs|gramos)\b)/); if(d) return d[1];
+    if(/\bmedia docena\b/.test(w)) return '6';
+    const N={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,docena:12,trece:13,catorce:14,quince:15,veinte:20,veinticinco:25,treinta:30,cuarenta:40,cincuenta:50,cien:100};
+    for(const [k,v] of Object.entries(N)){ if(new RegExp('\\b'+k+'s?\\b').test(w)) return String(v); }
+    return '';
+  }
   window.__koriEspera = (presentacion, piezas, mensaje) => { enviarASheets({ tipo: 'espera', presentacion, piezas: piezas || '', mensaje: mensaje || '' }); };
   const waLink = t => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(t)}`;
 
@@ -785,7 +794,7 @@ body{margin:0;font-family:'Nunito',system-ui,sans-serif;background:var(--noche);
       document.getElementById('okTxt').textContent=`Gracias, ${nom1}. Quedaste en la lista de espera de ${presE}. Te avisamos en cuanto salga.`;
       document.getElementById('okWa').hidden=true;
       f.classList.add('hidden'); ok.classList.remove('hidden');
-      const pzE=(d.mensaje.match(/\b(\d{1,5})\b/)||[])[1]||'';
+      const pzE=cantidadDe(d.mensaje);
       if(!window.__koriUltimo) window.__koriUltimo={ folio:'', presentacion:'', piezas:'', nombre:d.nombre.trim(), contacto:d.contacto.trim(), perfil:perfE };
       enviarASheets({ tipo:'espera', nombre:d.nombre.trim(), contacto:d.contacto.trim(), perfil:perfE, presentacion:presE, piezas:pzE, mensaje:d.mensaje.trim(), web:(f.web&&f.web.value)||'' })
         .then(folio=>{ if(typeof folio==='string'){
@@ -800,7 +809,7 @@ body{margin:0;font-family:'Nunito',system-ui,sans-serif;background:var(--noche);
     document.getElementById('okTxt').textContent=`Gracias, ${d.nombre.trim().split(' ')[0]}. Tu solicitud de ${pres} está preparada; tócala para enviarla por WhatsApp y te respondemos con la cotización.`;
     f.classList.add('hidden'); ok.classList.remove('hidden');
     const okW=document.getElementById('okWa'); delete okW.dataset.folio;
-    const pz=(d.mensaje.match(/\b(\d{1,5})\b/)||[])[1]||'';
+    const pz=cantidadDe(d.mensaje);
     enviarASheets({ tipo:'pedido', canal: /chat con Jalito/.test(d.mensaje)?'Chat':'Formulario', nombre:d.nombre.trim(), contacto:d.contacto.trim(),
       perfil:perf, presentacion:pres, piezas:pz, mensaje:d.mensaje.trim(), web:(f.web&&f.web.value)||'' })
       .then(folio=>{
@@ -946,7 +955,7 @@ body{margin:0;font-family:'Nunito',system-ui,sans-serif;background:var(--noche);
         st.cola=st.cola.then(async()=>{
           const r=await window.__koriEnviar({tipo:'actualizar',folio:u.folio,contacto:u.contacto,piezas:nuevo});
           if(r){ u.piezas=String(nuevo);
-            decir([`¡Listo${primerNombre()?', '+primerNombre():''}! Tu pedido **${u.folio}** ahora es de **${nuevo} × ${PROD[id]}** (antes ${antes}).`,'No necesitas llenar tus datos otra vez 😉 Te contactamos con la cotización actualizada.'],MENU());
+            decir([`¡Listo${primerNombre()?', '+primerNombre():''}! Tu pedido **${u.folio}** ahora es de **${nuevo} × ${PROD[id]}**${antes?` (antes ${antes})`:''}.`,'No necesitas llenar tus datos otra vez 😉 Te contactamos con la cotización actualizada.'],MENU());
           } else {
             decir([`Anoté el cambio: ahora son **${nuevo} × ${PROD[id]}**, pero no pude actualizar tu pedido en este momento. Llámanos al **01-800-Korí** o escribe a **Jalito@Korí.eu** con tu folio **${u.folio}**.`],MENU());
           }
@@ -1063,7 +1072,7 @@ body{margin:0;font-family:'Nunito',system-ui,sans-serif;background:var(--noche);
       const msgs=[`¡Va! Anoto **${qty} × ${PROD[id]}** 📝`];
       if(qty>20) msgs.push('Con esa cantidad podemos revisar precio de mayoreo 😉');
       const u=ultimo();
-      if(u&&u.folio&&ID_DE[u.presentacion]===id&&u.piezas){ return actualizarCantidad(id,u.piezas,qty); }
+      if(u&&u.folio&&ID_DE[u.presentacion]===id){ return actualizarCantidad(id,u.piezas,qty); }
       if(u&&u.nombre&&u.contacto){
         msgs.push(`¿Lo envío como pedido con tus mismos datos (${primerNombre()})?`);
         return decir(msgs,[['Sí, envíalo',()=>enviarConMisDatos(id,qty)],['Usar otros datos',irFormulario],['Cambiar cantidad',()=>pedir(id)],volver]);
@@ -1090,10 +1099,14 @@ body{margin:0;font-family:'Nunito',system-ui,sans-serif;background:var(--noche);
         const u=ultimo();
         const idQ=p.prod || (u&&ID_DE[u.presentacion]) || (PROD[st.prod]?st.prod:'') || '30';
         if(NO_DISP[idQ]) return noDisponible(idQ,p.qty);
-        const base = (u&&u.folio&&ID_DE[u.presentacion]===idQ&&/^\d+$/.test(u.piezas)) ? +u.piezas : (st.prod===idQ&&/^\d+$/.test(st.piezas) ? +st.piezas : 0);
+        const conFolio = !!(u&&u.folio&&ID_DE[u.presentacion]===idQ);
+        const base = (conFolio&&/^\d+$/.test(u.piezas)) ? +u.piezas : (!conFolio&&st.prod===idQ&&/^\d+$/.test(st.piezas) ? +st.piezas : 0);
         if(base && mas) return actualizarCantidad(idQ,base,base+p.qty);
         if(base && cambia) return actualizarCantidad(idQ,base,p.qty);
         if(base) return decir([`Ya tenías **${base} × ${PROD[idQ]}**. ¿Qué hago con las ${p.qty}?`],[[`Sumarlas: ${base+p.qty} en total`,()=>actualizarCantidad(idQ,base,base+p.qty)],[`Cambiar a ${p.qty}`,()=>actualizarCantidad(idQ,base,p.qty)],volver]);
+        // Hay pedido con folio pero no sé cuántas tenía: actualizo ese mismo pedido (nunca creo otro)
+        if(conFolio && mas) return decir([`¿Cuántas quieres **en total** en tu pedido **${u.folio}**?`],[[`Que sean ${p.qty} en total`,()=>actualizarCantidad(idQ,'',p.qty)],volver]);
+        if(conFolio) return actualizarCantidad(idQ,'',p.qty);
         return anotar(idQ,p.qty);
       }
       if(p.prod && (p.intencion||p.unidad)) return pedir(p.prod);
